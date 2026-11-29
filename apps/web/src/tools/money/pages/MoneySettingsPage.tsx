@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Wallet } from "lucide-react";
+import { MoreHorizontal, Wallet } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -15,6 +15,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { PLATFORM_ROUTES } from "@platform/routes";
 import { moneyApi } from "../api";
@@ -178,24 +179,23 @@ function CategoryRow({ category, all }: { category: CategoryResponse; all: Categ
         </button>
       )}
       {editing ? null : (
-        <div className="flex shrink-0 items-center">
-          {category.key ? null : (
-            <Button size="sm" variant="ghost" onClick={() => setMerging(true)}>
-              Merge
+        // the actions in one menu: three buttons on every row were a wall of words
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0" aria-label={`Actions for ${categoryPath(category, all)}`}>
+              <MoreHorizontal className="h-4 w-4" />
             </Button>
-          )}
-          <Button
-            size="sm"
-            variant="ghost"
-            title={category.leftOutOfTotals ? "Count it in the month's income and expenses again" : "Leave it out of the month's income, expenses and savings rate"}
-            onClick={() => update.mutate({ leftOutOfTotals: !category.leftOutOfTotals })}
-          >
-            {category.leftOutOfTotals ? "Count it" : "Leave out"}
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => update.mutate({ archived: !category.archived })}>
-            {category.archived ? "Restore" : "Archive"}
-          </Button>
-        </div>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-60">
+            <DropdownMenuItem onSelect={() => setEditing(true)}>Rename</DropdownMenuItem>
+            {category.key ? null : <DropdownMenuItem onSelect={() => setMerging(true)}>Merge into another…</DropdownMenuItem>}
+            <DropdownMenuItem onSelect={() => update.mutate({ leftOutOfTotals: !category.leftOutOfTotals })}>
+              {category.leftOutOfTotals ? "Count it in the totals again" : "Leave out of the totals (a one-off)"}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => update.mutate({ archived: !category.archived })}>{category.archived ? "Restore" : "Archive"}</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
       {merging ? <MergeCategoryDialog category={category} all={all} onClose={() => setMerging(false)} /> : null}
     </li>

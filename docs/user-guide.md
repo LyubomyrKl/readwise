@@ -135,6 +135,8 @@ If it stops:
   **Enter** saves. **Save and add another** keeps the form open for the next one; every save says so
   with an **Undo**. Expense, income and transfers; a trade (buy, sell) has the investments form.
   Amounts are exact; nothing is rounded.
+- **Categories** are offered in the order you use them, often and lately: the most frequent head
+  every category list, and every one follows A to Z.
 - **Transactions**: the full list. Open a movement to change it (its form, filled in: **Save
   changes**) or to **Delete** it. A posted movement is never edited in place: a change posts a
   correction and a delete a reversal, so the history stays complete (**Show corrections and

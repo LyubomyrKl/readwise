@@ -207,7 +207,9 @@ function AccountGrid({ accounts, showGroup = false }: { accounts: AccountRespons
 /** One account as a card; the whole card is the link to it. `handleSpace` leaves room for a drag handle. */
 function AccountCard({ account, showGroup, handleSpace = false }: { account: AccountResponse; showGroup: boolean; handleSpace?: boolean }) {
   const type = ACCOUNT_TYPE_SHORT_LABELS[account.type];
-  const group = showGroup ? account.institution?.name ?? UNGROUPED : null;
+  const institution = showGroup ? account.institution?.name ?? UNGROUPED : null;
+  // "PrivatBank · Bank" over "PrivatBank" says the name twice
+  const group = institution && institution.toLowerCase() !== account.name.toLowerCase() ? institution : null;
   const cash = account.balances.filter((b) => b.kind === "currency");
   const units = account.balances.filter((b) => b.kind === "asset");
   return (

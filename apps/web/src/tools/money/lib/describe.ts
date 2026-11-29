@@ -52,3 +52,77 @@ export function categoryLines(tx: TransactionResponse): { name: string; amount: 
     .filter((e) => (e.systemRole === "income" || e.systemRole === "expense") && e.amount)
     .map((e) => ({ name: e.categoryName ?? (e.systemRole === "income" ? "Income" : "Expense"), amount: e.amount! }));
 }
+
+/** A row of a movement list: what it says, what goes under it, and how its amounts read. */
+export interface RowView {
+  title: string;
+  /** under the title, only what the title leaves out */
+  details: string[];
+  /** one amount for a transfer that arrives as it left; otherwise each own leg this list shows */
+  amounts: Leg[];
+  /** whether the amounts carry their sign (a transfer shown once does not) */
+  signed: boolean;
+  /** spending reads in ink, income as money in, a move between your own accounts quietly */
+  tone: "out" | "in" | "move";
+}
+
+const OUT: TransactionKind[] = ["expense", "fee"];
+const IN: TransactionKind[] = ["income", "investment_income"];
+/** kinds plain enough that the amount and the title say them */
+const PLAIN: TransactionKind[] = ["expense", "income", "transfer"];
+const sign = (leg: Leg) => (leg.amount && leg.amount.value.startsWith("-") ? -1 : 1);
+
+/**
+ * How a movement reads in a list (`accountId`: on that account's page). The title is the note, else
+ * the category, else for a transfer the way it went ("mBank → EDO"; "To EDO" or "From ZEN" on an
+ * account page; "ZEN: EUR → PLN" for an exchange in one account), else the kind. Under it, never
+ * the title again: the kind only when it is not plain spending, income or a transfer, the category
+ * of a noted movement, and where it happened. A transfer that arrives as it left shows one amount.
+ */
+export function rowView(tx: TransactionResponse, accountId?: string): RowView {
+  const legs = ownLegs(tx);
+  const from = legs.find((l) => l.amount && sign(l) < 0);
+  const to = legs.find((l) => l.amount && sign(l) > 0);
+  const transfer = tx.kind === "transfer" && from && to ? { from, to } : null;
+  const way = (t: { from: Leg; to: Leg }) =>
+    t.from.accountId === t.to.accountId
+      ? `${accountId ? "" : `${t.from.accountName}: `}${t.from.code} → ${t.to.code}`
+      : !accountId
+        ? `${t.from.accountName} → ${t.to.accountName}`
+        : t.from.accountId === accountId
+          ? `To ${t.to.accountName}`
+          : `From ${t.from.accountName}`;
+
+  const title = tx.note
+    ? tx.note
+    : tx.category && CATEGORY_TITLED.includes(tx.kind)
+      ? tx.category.name
+      : transfer
+        ? way(transfer)
+        : tx.asset
+          ? `${KIND_LABELS[tx.kind]} ${tx.asset.name}`
+          : KIND_LABELS[tx.kind];
+
+  const details: string[] = [];
+  const kind = KIND_LABELS[tx.kind];
+  if (!PLAIN.includes(tx.kind) && !title.startsWith(kind)) details.push(kind);
+  if (tx.note && tx.category && CATEGORY_TITLED.includes(tx.kind)) details.push(tx.category.name);
+  if (transfer) {
+    if (tx.note) details.push(way(transfer));
+  } else if (!accountId) {
+    const places = [...new Set(legs.map((l) => l.accountName))];
+    if (places.length > 0) details.push(places.join(" → "));
+  }
+
+  const shown = accountId ? legs.filter((l) => l.accountId === accountId) : legs;
+  // a transfer between two accounts that arrives as it left, in this list's eyes: once, without a sign
+  const once =
+    !accountId && transfer && transfer.from.code === transfer.to.code && transfer.from.amount!.value.replace("-", "") === transfer.to.amount!.value;
+  return {
+    title,
+    details,
+    amounts: once ? [{ ...transfer.to }] : shown,
+    signed: !once,
+    tone: OUT.includes(tx.kind) ? "out" : IN.includes(tx.kind) ? "in" : "move",
+  };
+}

@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, Undo2 } from "lucide-react";
+import { Undo2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import { KIND_LABELS, ownLegs, title } from "../lib/describe";
+import { rowView, type RowView } from "../lib/describe";
 import { formatDate } from "../lib/format";
 import { MONEY_ROUTES } from "../routes";
 import type { TransactionResponse } from "../types";
@@ -67,7 +67,7 @@ function TransactionRow({ tx, highlightAccountId, selection }: { tx: Transaction
             checked={selection.picked.has(tx.id)}
             disabled={!can}
             onChange={() => selection.toggle(tx)}
-            aria-label={`Pick ${title(tx)}`}
+            aria-label={`Pick ${rowView(tx, highlightAccountId).title}`}
           />
           <RowBody tx={tx} highlightAccountId={highlightAccountId} />
         </label>
@@ -83,39 +83,36 @@ function TransactionRow({ tx, highlightAccountId, selection }: { tx: Transaction
   );
 }
 
+/** spending in ink, income as money in, a move between your own accounts quietly; red is left for what needs a look */
+const TONE: Record<RowView["tone"], string> = {
+  out: "text-foreground",
+  in: "text-emerald-700 dark:text-emerald-400",
+  move: "text-muted-foreground",
+};
+
 function RowBody({ tx, highlightAccountId }: { tx: TransactionResponse; highlightAccountId?: string }) {
-  const legs = ownLegs(tx).filter((l) => !highlightAccountId || l.accountId === highlightAccountId);
+  const view = rowView(tx, highlightAccountId);
   const reversed = !!tx.reversedBy;
   return (
     <>
       <div className="min-w-0 flex-1">
-        <div className={cn("truncate text-sm font-medium", reversed && "line-through")}>{title(tx)}</div>
-        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-          <span>{KIND_LABELS[tx.kind]}</span>
-          {tx.category && tx.note ? <span>· {tx.category.name}</span> : null}
-          {!highlightAccountId && legs.length > 0 ? (
-            <span className="flex items-center gap-1 truncate">
-              ·{" "}
-              {legs.map((l, i) => (
-                <span key={`${l.accountId}-${l.code}`} className="flex items-center gap-1">
-                  {i > 0 ? <ArrowRight className="h-3 w-3" /> : null}
-                  {l.accountName}
-                </span>
-              ))}
-            </span>
-          ) : null}
-          {reversed ? (
-            <Badge variant="secondary" className="gap-1">
-              <Undo2 className="h-3 w-3" /> Reversed
-            </Badge>
-          ) : null}
-          {tx.correctsId && tx.kind !== "correction" ? <Badge variant="secondary">Corrected</Badge> : null}
-        </div>
+        <div className={cn("truncate text-sm font-medium", reversed && "line-through")}>{view.title}</div>
+        {view.details.length > 0 || reversed || (tx.correctsId && tx.kind !== "correction") ? (
+          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+            {view.details.length > 0 ? <span className="truncate">{view.details.join(" · ")}</span> : null}
+            {reversed ? (
+              <Badge variant="secondary" className="gap-1">
+                <Undo2 className="h-3 w-3" /> Reversed
+              </Badge>
+            ) : null}
+            {tx.correctsId && tx.kind !== "correction" ? <Badge variant="secondary">Corrected</Badge> : null}
+          </div>
+        ) : null}
       </div>
-      <div className="flex shrink-0 flex-col items-end gap-0.5 text-sm">
-        {legs.map((l) =>
+      <div className={cn("flex shrink-0 flex-col items-end gap-0.5 text-sm", TONE[view.tone])}>
+        {view.amounts.map((l) =>
           l.amount ? (
-            <Amount key={`${l.accountId}-${l.code}`} amount={l.amount} signed />
+            <Amount key={`${l.accountId}-${l.code}`} amount={l.amount} signed={view.signed} muted />
           ) : (
             <Units key={`${l.accountId}-${l.code}`} units={l.units} code={l.code} />
           )

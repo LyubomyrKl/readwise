@@ -389,3 +389,16 @@ entries of posted transactions cannot be updated or deleted.
   the way date pickers do it: a From and a To that say what the next month picked sets (To is
   "Now" until a last month is picked, so new months join), one year of months at a time with arrows
   between years, the range lit as it is chosen, and Apply. Months read "Dec 2022", never "Dec 22".
+- **A UX pass, Nov 29** — categories in the order of their frecency, not their count: every use of
+  the last year counts, halving every 30 days (as browsers rank their address bar), so what is used
+  often and lately leads, a new habit rises within weeks and an old one fades (`HabitsService`, for
+  accounts too). Quick entry's chips follow it, and every category select opens with the five most
+  frequent above all of them A to Z. The movement lists (Transactions, the Overview's recent ones, an
+  account's page) were a column of red with "Expense" under every row: spending now reads in ink,
+  income as money in, a move between your own accounts quietly; a row says only what its title
+  leaves out (`rowView`): a transfer is named by its way ("mBank → EDO", "To EDO" or "From ZEN" on an
+  account's page, "ZEN: EUR → PLN" for an exchange) and shown once when it arrives as it left. A
+  category's actions in settings went into one menu; the currency select shows its code (it was cut,
+  "USD · US D"); an account card names its institution only when it says more than the name. Tests:
+  `money-habits.db-spec.ts` (two uses this week before five half a year ago);
+  `money-describe.test.ts`; in the browser, the Frequent group and the settings menu.

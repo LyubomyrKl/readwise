@@ -15,10 +15,18 @@ interface Leg {
 }
 
 /**
- * What quick entry learns from the history of one kind of movement: the categories and accounts
- * used most, the account used last, and each note once with what it was last time. Read-only.
- * Only what stands counts: posted, not reversed (a reversal is a "correction" pointing at the
- * original; the version that replaced a corrected movement stands in its place).
+ * Frecency, as browsers rank their address bar: every use of the last year counts, a use today 1,
+ * a month ago a half, two months ago a quarter (a half-life of 30 days). What is used often and
+ * lately comes first, a new habit rises within weeks, an old one fades. A ranking, not money: the
+ * score may be a float.
+ */
+const FRECENCY = Prisma.sql`power(0.5, (current_date - t."date") / 30.0)`;
+
+/**
+ * What quick entry learns from the history of one kind of movement: the categories and accounts in
+ * the order of their frecency, the account used last, and each note once with what it was last
+ * time. Read-only. Only what stands counts: posted, not reversed (a reversal is a "correction"
+ * pointing at the original; the version that replaced a corrected movement stands in its place).
  */
 @Injectable()
 export class HabitsService {
@@ -39,14 +47,14 @@ export class HabitsService {
         JOIN "money_category" cat ON cat."id" = t."categoryId"
        WHERE ${stands} AND ${lastYear}
        GROUP BY 1
-       ORDER BY count(*) DESC, max(t."date") DESC
+       ORDER BY sum(${FRECENCY}) DESC, max(t."date") DESC
        LIMIT 12`);
 
     // money out of an account (an expense, a transfer's source) and into one (income, its destination)
     const accounts = await this.prisma.$queryRaw<{ id: string; out: number; in: number; lastOut: Date | null; lastIn: Date | null }[]>(Prisma.sql`
       SELECT a."id",
-             count(*) FILTER (WHERE e."amountMinor" < 0)::int AS "out",
-             count(*) FILTER (WHERE e."amountMinor" > 0)::int AS "in",
+             COALESCE(sum(${FRECENCY}) FILTER (WHERE e."amountMinor" < 0), 0)::float AS "out",
+             COALESCE(sum(${FRECENCY}) FILTER (WHERE e."amountMinor" > 0), 0)::float AS "in",
              max(t."date") FILTER (WHERE e."amountMinor" < 0) AS "lastOut",
              max(t."date") FILTER (WHERE e."amountMinor" > 0) AS "lastIn"
         FROM "money_transaction" t

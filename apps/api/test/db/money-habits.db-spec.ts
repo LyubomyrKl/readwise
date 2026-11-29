@@ -27,7 +27,7 @@ describe('habits for quick entry', () => {
     app = h.app;
     prisma = h.prisma;
     habits = app.get(HabitsService);
-    for (const tag of ['habits', 'stranger']) users.push(await h.newUser(`habits-${tag}`));
+    for (const tag of ['habits', 'stranger', 'lately']) users.push(await h.newUser(`habits-${tag}`));
     userId = users[0];
 
     const accounts = app.get(AccountsService);
@@ -72,6 +72,20 @@ describe('habits for quick entry', () => {
   afterAll(async () => {
     for (const id of users) await prisma.user.delete({ where: { id } });
     await app.close();
+  });
+
+  it('ranks by frecency: a few uses this week before many half a year ago', async () => {
+    const lately = users[2];
+    const mbank = (await app.get(AccountsService).create(lately, { name: 'mBank', type: 'bank', currencies: ['PLN'] })).id;
+    const all = await app.get(CategoriesService).list(lately);
+    const id = (name: string) => all.find((c) => c.name === name)!.id;
+    const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+    const spend = (ago: number, category: string) =>
+      app.get(MovementsService).post(lately, { kind: 'expense', input: { date: daysAgo(ago), amount: '10.00', currency: 'PLN', categoryId: id(category), accountId: mbank } }, { actor: 'user' });
+    // Leisure five times half a year ago, Health twice this week: most used would put Leisure first
+    for (const ago of [180, 181, 182, 183, 184]) await spend(ago, 'Leisure');
+    for (const ago of [1, 3]) await spend(ago, 'Health');
+    expect((await habits.habits(lately, 'expense')).categories.slice(0, 2)).toEqual([id('Health'), id('Leisure')]);
   });
 
   it('ranks the categories and accounts used most; a merged category counts as the one it went into', async () => {

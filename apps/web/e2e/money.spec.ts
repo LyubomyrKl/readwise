@@ -236,8 +236,8 @@ test.describe("Money", () => {
 
     // the history keeps the first version, read-only, with the way to what replaced it
     await page.getByLabel("Show corrections and reversals (the whole trail)").check();
-    // the first version: an expense of 5.00 (its reversal, on the same day, is a correction)
-    await row().filter({ hasText: "Expense" }).filter({ hasText: "5.00" }).click();
+    // the first version: an expense of 5.00 (its reversal, on the same day, says Correction)
+    await row().filter({ hasNotText: "Correction" }).filter({ hasText: "5.00" }).click();
     await expect(page.getByText("Changed later: this version no longer counts.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0);
   });
@@ -305,7 +305,9 @@ test.describe("Money", () => {
     await pick("one");
     await pick("two");
     await page.getByRole("combobox", { name: "Set category" }).click();
-    await page.getByRole("option", { name: "Leisure", exact: true }).click();
+    // used lately, Leisure heads the list under Frequent as well as in its place A to Z: either sets it
+    await expect(page.getByRole("group", { name: "Frequent" })).toBeVisible();
+    await page.getByRole("option", { name: "Leisure", exact: true }).first().click();
     await expect(page.getByText("2 movements moved to Leisure")).toBeVisible();
     await expect(row("one")).toContainText("Leisure");
     await expect(row("two")).toContainText("Leisure");
@@ -412,7 +414,8 @@ test.describe("Money", () => {
 
     await page.goto("/settings/money");
     const row = page.getByRole("listitem").filter({ hasText: `Dup ${run}` });
-    await row.getByRole("button", { name: "Merge" }).click();
+    await row.getByRole("button", { name: `Actions for Dup ${run}` }).click();
+    await page.getByRole("menuitem", { name: "Merge into another…" }).click();
     const dialog = page.getByRole("alertdialog");
     await dialog.getByRole("combobox").click();
     await page.getByRole("option", { name: `Keep ${run}` }).click();

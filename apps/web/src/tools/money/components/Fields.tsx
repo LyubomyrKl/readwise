@@ -3,11 +3,11 @@
 import { cloneElement, isValidElement, useId, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { balancesFor, groupAccounts } from "../lib/accounts";
 import { Amount } from "./Amount";
-import { useAccounts, useCategories, useCurrencies } from "../queries";
+import { useAccounts, useCategories, useCurrencies, useHabits } from "../queries";
 import type { AccountResponse, CategoryResponse } from "../types";
 
 /** Radix Select cannot hold an empty value; this stands for "none". */
@@ -104,7 +104,8 @@ export function CurrencySelect({
   return (
     <Select value={value} onValueChange={onChange}>
       <SelectTrigger id={id} className="w-full">
-        <SelectValue placeholder={placeholder} />
+        {/* the code alone: the name is for the list, and in a narrow field it was cut ("USD · US D") */}
+        <SelectValue placeholder={placeholder}>{value || undefined}</SelectValue>
       </SelectTrigger>
       <SelectContent className="max-h-80">
         {list.map((c) => (
@@ -186,6 +187,11 @@ export function categoryPath(category: CategoryResponse, all: CategoryResponse[]
   return parent ? `${parent.name} / ${category.name}` : category.name;
 }
 
+/** How many of the most used lately head the category list. */
+const FREQUENT = 5;
+/** A category appears twice (in Frequent and A to Z); the copy's value is marked, and the pick unmarked. */
+const FREQUENT_PREFIX = "frequent:";
+
 export function CategorySelect({
   id,
   kind,
@@ -207,27 +213,53 @@ export function CategorySelect({
   disabled?: boolean;
 }) {
   const { data: categories } = useCategories();
+  const { data: habits } = useHabits(kind);
   const all = categories ?? [];
   const list = all
     .filter((c) => c.kind === kind)
     .map((c) => ({ id: c.id, label: categoryPath(c, all) }))
     .sort((a, b) => a.label.localeCompare(b.label));
+  // the ones used often and lately first (frecency), then every category A to Z where it is expected
+  const frequent = (habits?.categories ?? [])
+    .map((id) => list.find((c) => c.id === id))
+    .filter((c): c is (typeof list)[number] => !!c)
+    .slice(0, FREQUENT);
   return (
-    <Select value={value || (allowNone ? NONE : "")} onValueChange={(v) => onChange(v === NONE ? "" : v)} disabled={disabled}>
+    <Select
+      value={value || (allowNone ? NONE : "")}
+      onValueChange={(v) => onChange(v === NONE ? "" : v.startsWith(FREQUENT_PREFIX) ? v.slice(FREQUENT_PREFIX.length) : v)}
+      disabled={disabled}
+    >
       <SelectTrigger id={id} className="w-full" aria-label={label}>
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent className="max-h-80">
-        {allowNone ? (
-          <SelectItem value={NONE}>
-            <span className="text-muted-foreground">{kind === "income" ? "Other income" : "Other expenses"}</span>
-          </SelectItem>
+        {frequent.length > 0 ? (
+          <>
+            <SelectGroup>
+              <SelectLabel>Frequent</SelectLabel>
+              {frequent.map((c) => (
+                <SelectItem key={`frequent-${c.id}`} value={`${FREQUENT_PREFIX}${c.id}`}>
+                  {c.label}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+            <SelectSeparator />
+          </>
         ) : null}
-        {list.map((c) => (
-          <SelectItem key={c.id} value={c.id}>
-            {c.label}
-          </SelectItem>
-        ))}
+        <SelectGroup>
+          {frequent.length > 0 ? <SelectLabel>All categories</SelectLabel> : null}
+          {allowNone ? (
+            <SelectItem value={NONE}>
+              <span className="text-muted-foreground">{kind === "income" ? "Other income" : "Other expenses"}</span>
+            </SelectItem>
+          ) : null}
+          {list.map((c) => (
+            <SelectItem key={c.id} value={c.id}>
+              {c.label}
+            </SelectItem>
+          ))}
+        </SelectGroup>
       </SelectContent>
     </Select>
   );
