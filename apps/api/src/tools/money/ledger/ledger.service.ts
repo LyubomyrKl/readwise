@@ -141,6 +141,15 @@ export class LedgerService {
     cache.locked = true;
   }
 
+  /**
+   * The row an account's currency or asset books to, created on first use; never one merged into
+   * another. The caller holds the user's lock, so two writes cannot both create it.
+   */
+  async subAccount(db: Db, accountId: string, commodityId: string): Promise<string> {
+    const inUse = await db.moneySubAccount.findFirst({ where: { accountId, commodityId, mergedIntoId: null }, select: { id: true } });
+    return (inUse ?? (await db.moneySubAccount.create({ data: { accountId, commodityId }, select: { id: true } }))).id;
+  }
+
   async post(db: Db, userId: string, lines: PostingLine[], opts: PostOptions): Promise<PostedTransaction> {
     await this.lock(db, userId);
     try {
@@ -197,12 +206,7 @@ export class LedgerService {
       const accountId = accountIdOf(line);
       const key = `${accountId}/${line.commodityId}`;
       if (subAccountIds.has(key)) continue;
-      const sub = await db.moneySubAccount.upsert({
-        where: { accountId_commodityId: { accountId, commodityId: line.commodityId } },
-        create: { accountId, commodityId: line.commodityId },
-        update: {},
-      });
-      subAccountIds.set(key, sub.id);
+      subAccountIds.set(key, await this.subAccount(db, accountId, line.commodityId));
     }
 
     const entries = lines.map((line) => ({

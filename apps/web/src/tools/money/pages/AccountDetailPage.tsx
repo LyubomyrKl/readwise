@@ -350,7 +350,8 @@ function MergeAccountForm({ account }: { account: AccountResponse }) {
   const [targetId, setTargetId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const target = candidates.find((c) => c.account.id === targetId && !c.reason)?.account ?? null;
+  const picked = candidates.find((c) => c.account.id === targetId);
+  const target = picked?.account ?? null;
   const merge = useMoneyMutation(
     (input: { intoAccountId: string; name?: string }) => moneyApi.accounts.merge(account.id, input),
     {
@@ -389,7 +390,7 @@ function MergeAccountForm({ account }: { account: AccountResponse }) {
           Merge into
         </div>
         <div role="radiogroup" aria-labelledby="merge-into-label" className="space-y-1.5">
-          {candidates.map(({ account: a, reason }) => {
+          {candidates.map(({ account: a }) => {
             const selected = a.id === targetId;
             return (
               <button
@@ -397,21 +398,19 @@ function MergeAccountForm({ account }: { account: AccountResponse }) {
                 type="button"
                 role="radio"
                 aria-checked={selected}
-                disabled={!!reason}
                 onClick={() => {
                   setTargetId(a.id);
                   setName(mergeNameGuess(account.name, a.name));
                 }}
                 className={cn(
                   "flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  selected ? "border-primary bg-primary/10" : "hover:bg-muted/40",
-                  reason && "cursor-not-allowed opacity-50 hover:bg-transparent"
+                  selected ? "border-primary bg-primary/10" : "hover:bg-muted/40"
                 )}
               >
                 <span className="min-w-0">
                   <span className="block truncate font-medium">{a.name}</span>
                   <span className="block truncate text-xs text-muted-foreground">
-                    {reason ?? ([a.institution?.name, a.balances.map((b) => b.code).join(", ")].filter(Boolean).join(" · ") || "No currencies")}
+                    {[a.institution?.name, a.balances.map((b) => b.code).join(", ")].filter(Boolean).join(" · ") || "No currencies"}
                   </span>
                 </span>
                 {selected ? <Check className="h-4 w-4 shrink-0 text-primary" aria-hidden /> : null}
@@ -426,8 +425,9 @@ function MergeAccountForm({ account }: { account: AccountResponse }) {
             <Input id="merge-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={target.name} />
           </Field>
           <p className="text-sm text-muted-foreground">
-            {account.name}&apos;s currencies and their history move into {target.name}; {account.name} disappears. Nothing in your
-            transactions changes.
+            {`${account.name}'s currencies and their history move into ${target.name}, and this account disappears. `}
+            {picked && picked.shared.length > 0 ? `Both hold ${picked.shared.join(", ")}: the balances add up in one. ` : null}
+            Nothing in your transactions changes.
           </p>
         </>
       ) : null}

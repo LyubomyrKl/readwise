@@ -99,8 +99,8 @@ export function mergeNameGuess(sourceName: string, targetName: string): string {
 
 export interface MergeCandidate<T> {
   account: T;
-  /** why it cannot take the merge; null when it can */
-  reason: string | null;
+  /** the currencies both hold: each becomes one balance */
+  shared: string[];
 }
 
 type MergeShape = Pick<AccountResponse, "id" | "name" | "type" | "archivedAt" | "balances">;
@@ -116,16 +116,14 @@ export function mergeBlocker(source: Pick<AccountResponse, "name" | "balances">)
 }
 
 /**
- * The accounts `source` could merge into: the same type, not itself, not archived;
- * those sharing a currency with it come with the reason and last.
+ * The accounts `source` could merge into: the same type, not itself, not archived; one of the same
+ * name first (the same account kept twice is what a merge is mostly for).
  */
 export function mergeCandidates<T extends MergeShape>(source: MergeShape, accounts: T[]): MergeCandidate<T>[] {
   const own = new Set(source.balances.map((b) => b.code));
   const out = accounts
     .filter((a) => a.id !== source.id && a.type === source.type && !a.archivedAt)
-    .map((account) => {
-      const shared = account.balances.filter((b) => own.has(b.code)).map((b) => b.code);
-      return { account, reason: shared.length > 0 ? `Both hold ${shared.join(", ")}` : null };
-    });
-  return [...out.filter((c) => !c.reason), ...out.filter((c) => c.reason)];
+    .map((account) => ({ account, shared: account.balances.filter((b) => own.has(b.code)).map((b) => b.code) }));
+  const named = (c: MergeCandidate<T>) => c.account.name.trim().toLowerCase() === source.name.trim().toLowerCase();
+  return [...out.filter(named), ...out.filter((c) => !named(c))];
 }

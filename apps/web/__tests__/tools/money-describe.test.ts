@@ -71,6 +71,10 @@ describe("a movement in a list", () => {
     expect(rowView(exchange)).toMatchObject({ title: "ZEN: EUR → PLN", signed: true });
     expect(rowView(exchange).amounts).toHaveLength(2);
     expect(rowView(exchange, "z").title).toBe("EUR → PLN");
+    // between two accounts merged since: no "USD → USD"
+    const within = tx("transfer", [leg("w", "Wise", "-1.00", "USD"), leg("w", "Wise", "1.00", "USD")]);
+    expect(rowView(within).title).toBe("Within Wise");
+    expect(rowView(within, "w").title).toBe("Within Wise");
   });
 
   it("names the kind when it is neither spending, income nor a transfer", () => {

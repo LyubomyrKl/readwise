@@ -402,3 +402,17 @@ entries of posted transactions cannot be updated or deleted.
   "USD · US D"); an account card names its institution only when it says more than the name. Tests:
   `money-habits.db-spec.ts` (two uses this week before five half a year ago);
   `money-describe.test.ts`; in the browser, the Frequent group and the settings menu.
+- **Two Wise accounts, Dec 28** — three things the owner ran into. Accounts that hold the same
+  currency merge now (it was refused, so the same account kept twice could not become one): the
+  source's row of the currency moves to the other account and points at the row it went into
+  (`money_sub_account.mergedIntoId`, migration `money_merge_shared_currencies`; one row in use per
+  account and currency is a partial unique index now). Entries stay where they were posted (rule 4)
+  and count in the row in use (`BalancesService`); new ones book there (`LedgerService.subAccount`).
+  Recurring movements, drafts and open imports that named the account name the other one. Quick
+  entry crashed the page when it opened before the currencies had loaded: Radix Select's hidden
+  native select reads a value with no option yet as "", which the form took for a pick and undid,
+  without end; the shared `Select` no longer passes an empty value on. The accounts page is one
+  grid whatever the groups: a section per group, shown once any group had two accounts, left one
+  card to a row. Tests: `money-merge-accounts.db-spec.ts` (shared currencies added up with every
+  posted row equal, going on afterwards, a second merge, the user deleted with it all);
+  `money-quick-form.test.tsx`; in the browser, all three.

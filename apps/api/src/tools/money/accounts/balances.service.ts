@@ -21,7 +21,10 @@ const FAR_FUTURE = '9999-12-31';
 export class BalancesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Every sub-account of the user's accounts with its balance at the end of `asOf` (default: all time). */
+  /**
+   * Every sub-account in use of the user's accounts with its balance at the end of `asOf` (default:
+   * all time); the entries of one merged into it count in it.
+   */
   async subAccountTotals(
     userId: string,
     opts: { asOf?: Date; includeSystem?: boolean; accountIds?: string[] } = {},
@@ -36,7 +39,7 @@ export class BalancesService {
     const rows = await db.$queryRaw<
       { subAccountId: string; accountId: string; commodityId: string; minor: string; qty: string }[]
     >(Prisma.sql`
-      SELECT s."id" AS "subAccountId", s."accountId", s."commodityId",
+      SELECT COALESCE(s."mergedIntoId", s."id") AS "subAccountId", s."accountId", s."commodityId",
              COALESCE(SUM(x."amountMinor"), 0)::text AS minor,
              COALESCE(SUM(x."quantity"), 0)::text AS qty
         FROM "money_sub_account" s
@@ -48,7 +51,7 @@ export class BalancesService {
            WHERE t."userId" = ${userId} AND t."status" = 'posted' AND t."date" <= ${asOf}::date
         ) x ON x."subAccountId" = s."id"
        WHERE a."userId" = ${userId} ${systemFilter} ${accountFilter}
-       GROUP BY s."id", s."accountId", s."commodityId"
+       GROUP BY COALESCE(s."mergedIntoId", s."id"), s."accountId", s."commodityId"
     `);
     return rows.map((r) => ({
       subAccountId: r.subAccountId,

@@ -84,14 +84,15 @@ export function rowView(tx: TransactionResponse, accountId?: string): RowView {
   const from = legs.find((l) => l.amount && sign(l) < 0);
   const to = legs.find((l) => l.amount && sign(l) > 0);
   const transfer = tx.kind === "transfer" && from && to ? { from, to } : null;
-  const way = (t: { from: Leg; to: Leg }) =>
-    t.from.accountId === t.to.accountId
-      ? `${accountId ? "" : `${t.from.accountName}: `}${t.from.code} → ${t.to.code}`
-      : !accountId
-        ? `${t.from.accountName} → ${t.to.accountName}`
-        : t.from.accountId === accountId
-          ? `To ${t.to.accountName}`
-          : `From ${t.from.accountName}`;
+  const way = (t: { from: Leg; to: Leg }) => {
+    if (t.from.accountId === t.to.accountId) {
+      // the same currency: between two accounts that were merged since
+      if (t.from.code === t.to.code) return `Within ${t.from.accountName}`;
+      return `${accountId ? "" : `${t.from.accountName}: `}${t.from.code} → ${t.to.code}`;
+    }
+    if (!accountId) return `${t.from.accountName} → ${t.to.accountName}`;
+    return t.from.accountId === accountId ? `To ${t.to.accountName}` : `From ${t.from.accountName}`;
+  };
 
   const title = tx.note
     ? tx.note

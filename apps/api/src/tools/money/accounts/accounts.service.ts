@@ -3,7 +3,7 @@ import type { MoneyAccount, MoneyInstitution } from '@prisma/client';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '@platform/db/prisma.service';
 import { amountJson, unitsJson } from '../common/amounts';
-import { WRITE_TX } from '../common/db';
+import { WRITE_TX, type Db } from '../common/db';
 import { toDate, toMinor } from '../common/parse';
 import { formatDate } from '../core/dates';
 import { LedgerService } from '../ledger/ledger.service';
@@ -224,11 +224,8 @@ export class AccountsService {
     if (account.archivedAt) throw new BadRequestException('the account is archived');
     const currency = await this.commodities.currency(code);
     await this.prisma.$transaction(async (db) => {
-      await db.moneySubAccount.upsert({
-        where: { accountId_commodityId: { accountId: id, commodityId: currency.id } },
-        create: { accountId: id, commodityId: currency.id },
-        update: {},
-      });
+      await this.ledger.lock(db, userId);
+      await this.ledger.subAccount(db, id, currency.id);
       await this.audit.record(db, { userId, actor, action: 'account.add_currency', subjectId: id, details: { currency: currency.id } });
     });
     return this.get(userId, id);
@@ -237,8 +234,11 @@ export class AccountsService {
   /**
    * Merges `sourceId` into `intoId` (mBank USD becomes the USD of mBank): the
    * source's currencies move over with every entry, the emptied source goes.
-   * No posted transaction changes; only which account a currency belongs to.
-   * Refused across types, for a currency both hold, and for accounts holding units.
+   * A currency both hold becomes one balance: the source's row stays beside the
+   * other and points at it (`mergedIntoId`), so its entries count there. No posted
+   * transaction changes; only which account a currency belongs to. What waits to be
+   * posted (recurring movements, drafts, open imports) names the other account from
+   * now on. Refused across types and for accounts holding units.
    */
   async merge(userId: string, sourceId: string, intoId: string, opts: { name?: string }, actor = 'user'): Promise<AccountResponse> {
     if (sourceId === intoId) throw new BadRequestException('an account cannot be merged into itself');
@@ -246,17 +246,28 @@ export class AccountsService {
     await this.prisma.$transaction(async (db) => {
       await this.ledger.lock(db, userId);
       const load = (id: string) =>
-        db.moneyAccount.findFirst({ where: { id, userId, type: { not: 'system' } }, include: { subAccounts: { include: { commodity: true } } } });
+        db.moneyAccount.findFirst({
+          where: { id, userId, type: { not: 'system' } },
+          include: { subAccounts: { where: { mergedIntoId: null }, include: { commodity: true } } },
+        });
       const [source, into] = [await load(sourceId), await load(intoId)];
       if (!source || !into) throw new NotFoundException('account not found');
       if (source.type !== into.type) throw new BadRequestException(`${source.name} is ${source.type} and ${into.name} is ${into.type}; only accounts of the same type merge`);
-      const shared = source.subAccounts.filter((s) => into.subAccounts.some((t) => t.commodityId === s.commodityId));
-      if (shared.length > 0) throw new BadRequestException(`${source.name} and ${into.name} both hold ${shared.map((s) => s.commodity.code).join(', ')}`);
       if (source.subAccounts.some((s) => s.commodity.kind === 'asset') || (await db.moneyLot.count({ where: { accountId: sourceId } })) > 0) {
         throw new BadRequestException(`${source.name} holds units; move them with a unit move first`);
       }
+      const shared: string[] = [];
+      for (const from of source.subAccounts) {
+        const to = into.subAccounts.find((s) => s.commodityId === from.commodityId);
+        if (!to) continue;
+        shared.push(from.commodity.code);
+        // with what was merged into it before: a row always points at one in use
+        await db.moneySubAccount.updateMany({ where: { OR: [{ id: from.id }, { mergedIntoId: from.id }] }, data: { mergedIntoId: to.id } });
+        if (!to.number && from.number) await db.moneySubAccount.update({ where: { id: to.id }, data: { number: from.number } });
+      }
       await db.moneySubAccount.updateMany({ where: { accountId: sourceId }, data: { accountId: intoId } });
       await db.moneyImportBatch.updateMany({ where: { accountId: sourceId }, data: { accountId: intoId } });
+      await this.repoint(db, userId, sourceId, intoId);
       if (opts.name?.trim()) await db.moneyAccount.update({ where: { id: intoId }, data: { name: opts.name.trim() } });
       await db.moneyAccount.delete({ where: { id: sourceId } });
       await this.audit.record(db, {
@@ -264,17 +275,41 @@ export class AccountsService {
         actor,
         action: 'account.merge',
         subjectId: intoId,
-        details: { from: sourceId, fromName: source.name, currencies: source.subAccounts.map((s) => s.commodity.code), name: opts.name?.trim() || into.name },
+        details: { from: sourceId, fromName: source.name, currencies: source.subAccounts.map((s) => s.commodity.code), shared, name: opts.name?.trim() || into.name },
       });
     }, WRITE_TX);
     return this.get(userId, intoId);
+  }
+
+  /**
+   * Movements kept as data, not posted yet, name their accounts by id: those of the account that
+   * goes away name the other one. Posted transactions are left alone (rule 4).
+   */
+  private async repoint(db: Db, userId: string, fromId: string, toId: string): Promise<void> {
+    // an id as a whole JSON string; ids are generated, so nothing else reads like one
+    const [from, to] = [JSON.stringify(fromId), JSON.stringify(toId)];
+    await db.$executeRaw`
+      UPDATE "money_recurring_rule" SET "template" = replace("template"::text, ${from}, ${to})::jsonb
+       WHERE "userId" = ${userId} AND strpos("template"::text, ${from}) > 0`;
+    await db.$executeRaw`
+      UPDATE "money_transaction" SET "draft" = replace("draft"::text, ${from}, ${to})::jsonb
+       WHERE "userId" = ${userId} AND "status" = 'draft' AND strpos("draft"::text, ${from}) > 0`;
+    await db.$executeRaw`
+      UPDATE "money_import_batch"
+         SET "mapping" = replace("mapping"::text, ${from}, ${to})::jsonb, "options" = replace("options"::text, ${from}, ${to})::jsonb
+       WHERE "userId" = ${userId} AND "status" = 'preview'
+         AND (strpos("mapping"::text, ${from}) > 0 OR strpos("options"::text, ${from}) > 0)`;
+    await db.$executeRaw`
+      UPDATE "money_import_row" r SET "proposal" = replace(r."proposal"::text, ${from}, ${to})::jsonb
+        FROM "money_import_batch" b
+       WHERE b."id" = r."batchId" AND b."userId" = ${userId} AND b."status" = 'preview' AND strpos(r."proposal"::text, ${from}) > 0`;
   }
 
   /** The IBAN or account number of one currency of the account. */
   async setNumber(userId: string, id: string, code: string, number: string | null | undefined, actor = 'user'): Promise<AccountResponse> {
     await this.accountOf(userId, id);
     const currency = await this.commodities.currency(code);
-    const sub = await this.prisma.moneySubAccount.findUnique({ where: { accountId_commodityId: { accountId: id, commodityId: currency.id } } });
+    const sub = await this.prisma.moneySubAccount.findFirst({ where: { accountId: id, commodityId: currency.id, mergedIntoId: null } });
     if (!sub) throw new NotFoundException(`the account has no ${currency.id} sub-account`);
     const value = number?.trim() || null;
     await this.prisma.$transaction(async (db) => {

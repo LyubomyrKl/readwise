@@ -335,20 +335,27 @@ model MoneyAccount {
   @@map("money_account")
 }
 
-/// One per (account, commodity): mBank → PLN, mBank → USD, IBKR → VWCE.
+/// One in use per (account, commodity): mBank → PLN, mBank → USD, IBKR → VWCE (the partial unique
+/// index of the merge_shared_currencies migration, which Prisma does not model).
 model MoneySubAccount {
-  id          String   @id @default(cuid())
-  accountId   String
-  commodityId String
+  id           String   @id @default(cuid())
+  accountId    String
+  commodityId  String
   /// IBAN or account number of this currency as printed on statements; recognizes transfers between own accounts
-  number      String?
-  createdAt   DateTime @default(now())
+  number       String?
+  /// two accounts merged that both held this currency: the row of the same account and currency that this one
+  /// went into. The entries posted here stay here (rule 4) and count there; never one that is merged itself
+  mergedIntoId String?
+  createdAt    DateTime @default(now())
 
-  account   MoneyAccount   @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  commodity MoneyCommodity @relation(fields: [commodityId], references: [id], onDelete: Cascade)
-  entries   MoneyEntry[]
+  account    MoneyAccount      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  commodity  MoneyCommodity    @relation(fields: [commodityId], references: [id], onDelete: Cascade)
+  mergedInto MoneySubAccount?  @relation("MoneySubAccountMerge", fields: [mergedIntoId], references: [id], onDelete: Cascade)
+  merged     MoneySubAccount[] @relation("MoneySubAccountMerge")
+  entries    MoneyEntry[]
 
-  @@unique([accountId, commodityId])
+  @@index([accountId, commodityId])
+  @@index([mergedIntoId])
   @@map("money_sub_account")
 }
 

@@ -98,16 +98,18 @@ describe("money account helpers", () => {
     expect(mergeNameGuess("Wallet", "Cash")).toBe("Cash");
   });
 
-  it("offers same-type accounts to merge into, those sharing a currency disabled and last", () => {
+  it("offers same-type accounts to merge into, one of the same name first, with the currencies both hold", () => {
     const bal = (code: string, kind: "currency" | "asset" = "currency") =>
       ({ subAccountId: code, commodityId: code, code, kind, balance: null, units: null, number: null }) as AccountResponse["balances"][number];
     const acc = (id: string, codes: string[], type: AccountResponse["type"] = "bank", archived = false) =>
       ({ ...account(id, null, archived, type), balances: codes.map((c) => bal(c)) }) as AccountResponse;
     const source = acc("usd", ["USD"]);
-    const list = [source, acc("both", ["PLN", "USD"]), acc("pln", ["PLN"]), acc("broker", ["EUR"], "investment"), acc("old", ["EUR"], "bank", true)];
-    expect(mergeCandidates(source, list).map((c) => [c.account.id, c.reason])).toEqual([
-      ["pln", null],
-      ["both", "Both hold USD"],
+    const twin = { ...acc("twin", ["EUR", "USD"]), name: "USD " };
+    const list = [source, acc("pln", ["PLN"]), acc("both", ["PLN", "USD"]), twin, acc("broker", ["EUR"], "investment"), acc("old", ["EUR"], "bank", true)];
+    expect(mergeCandidates(source, list).map((c) => [c.account.id, c.shared])).toEqual([
+      ["twin", ["USD"]],
+      ["pln", []],
+      ["both", ["USD"]],
     ]);
     expect(mergeBlocker(source)).toBeNull();
     expect(mergeBlocker({ name: "IBKR", balances: [bal("EUR"), bal("VWCE", "asset")] })).toMatch(/holds units/);

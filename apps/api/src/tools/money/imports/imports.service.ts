@@ -446,7 +446,7 @@ export class ImportsService {
     const profile = this.profile(batch.sourceProfile);
     const raw = await this.rawRows(batchId);
     const account = batch.accountId
-      ? await this.prisma.moneyAccount.findFirst({ where: { id: batch.accountId, userId }, include: { subAccounts: true } })
+      ? await this.prisma.moneyAccount.findFirst({ where: { id: batch.accountId, userId }, include: { subAccounts: { where: { mergedIntoId: null } } } })
       : null;
     // every numbered currency of your accounts, to recognise transfers between them
     const ownAccounts = (

@@ -100,7 +100,7 @@ export class AccountsController {
 
   @Post('accounts/:id/merge')
   @ApiParam({ name: 'id', description: 'the account that goes away' })
-  @ApiEndpoint({ summary: 'Merge this account into another: its currencies move over with their history', response: AccountResponse })
+  @ApiEndpoint({ summary: 'Merge this account into another: its currencies move over with their history; one both hold becomes one balance', response: AccountResponse })
   merge(@Req() req: UserModel, @Param('id') id: string, @Body() dto: MergeAccountDto) {
     return this.accounts.merge(req.user.userId, id, dto.intoAccountId, { name: dto.name });
   }

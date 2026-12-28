@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils";
 import { ACCOUNT_TYPE_SHORT_LABELS, NewAccountForm } from "../components/AccountForm";
 import { EmptyState, MoneyPage, PageHeader } from "../components/PageHeader";
 import { moneyApi } from "../api";
-import { applyOrder, groupAccounts, UNGROUPED } from "../lib/accounts";
+import { applyOrder } from "../lib/accounts";
 import { formatNumber, formatUnits, isNegative, isZero } from "../lib/format";
 import { useAccounts, useMoneyMutation } from "../queries";
 import { MONEY_ROUTES } from "../routes";
@@ -43,9 +43,6 @@ export default function AccountsPage() {
 
   const archived = (all ?? []).filter((a) => a.archivedAt);
   const accounts = applyOrder((all ?? []).filter((a) => !a.archivedAt), order);
-  const groups = groupAccounts(accounts);
-  // headings only when a group gathers several accounts; otherwise each card names its group
-  const headed = groups.some(([, list]) => list.length > 1);
   const move = (ids: string[]) => {
     setOrder(ids);
     reorder.mutate(ids, { onError: () => setOrder(null) });
@@ -81,21 +78,9 @@ export default function AccountsPage() {
         <EmptyState title="No accounts yet">
           Create your first account, or import your history.
         </EmptyState>
-      ) : headed ? (
-        <div className="space-y-6">
-          {groups.map(([group, list]) => (
-            <section key={group} aria-label={group} className="space-y-2">
-              <h2 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{group}</h2>
-              <SortableGrid
-                accounts={list}
-                // within its group; the groups keep their places
-                onMove={(ids) => move(groups.flatMap(([g, l]) => (g === group ? ids : l.map((a) => a.id))))}
-              />
-            </section>
-          ))}
-        </div>
       ) : (
-        <SortableGrid accounts={accounts} showGroup onMove={move} />
+        // one grid whatever the groups: a section per group left most rows with a single card
+        <SortableGrid accounts={accounts} onMove={move} />
       )}
 
       {archived.length > 0 ? (
@@ -106,7 +91,7 @@ export default function AccountsPage() {
           {showArchived ? (
             <section aria-label="Archived" className="space-y-2 pt-2">
               <h2 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Archived</h2>
-              <AccountGrid accounts={archived} showGroup />
+              <AccountGrid accounts={archived} />
             </section>
           ) : null}
         </div>
@@ -138,11 +123,9 @@ export default function AccountsPage() {
  */
 function SortableGrid({
   accounts,
-  showGroup = false,
   onMove,
 }: {
   accounts: AccountResponse[];
-  showGroup?: boolean;
   onMove: (ids: string[]) => void;
 }) {
   const sensors = useSensors(
@@ -160,7 +143,7 @@ function SortableGrid({
       <SortableContext items={ids} strategy={rectSortingStrategy}>
         <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {accounts.map((a) => (
-            <SortableCard key={a.id} account={a} showGroup={showGroup} />
+            <SortableCard key={a.id} account={a} />
           ))}
         </ul>
       </SortableContext>
@@ -168,7 +151,7 @@ function SortableGrid({
   );
 }
 
-function SortableCard({ account, showGroup }: { account: AccountResponse; showGroup: boolean }) {
+function SortableCard({ account }: { account: AccountResponse }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: account.id });
   return (
     <li
@@ -176,7 +159,7 @@ function SortableCard({ account, showGroup }: { account: AccountResponse; showGr
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn("relative min-w-0", isDragging && "z-10 opacity-80 shadow-lg")}
     >
-      <AccountCard account={account} showGroup={showGroup} handleSpace />
+      <AccountCard account={account} handleSpace />
       {/* beside the link, not in it: a button inside a link is not valid */}
       <button
         type="button"
@@ -192,12 +175,12 @@ function SortableCard({ account, showGroup }: { account: AccountResponse; showGr
   );
 }
 
-function AccountGrid({ accounts, showGroup = false }: { accounts: AccountResponse[]; showGroup?: boolean }) {
+function AccountGrid({ accounts }: { accounts: AccountResponse[] }) {
   return (
     <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {accounts.map((a) => (
         <li key={a.id} className="min-w-0">
-          <AccountCard account={a} showGroup={showGroup} />
+          <AccountCard account={a} />
         </li>
       ))}
     </ul>
@@ -205,9 +188,9 @@ function AccountGrid({ accounts, showGroup = false }: { accounts: AccountRespons
 }
 
 /** One account as a card; the whole card is the link to it. `handleSpace` leaves room for a drag handle. */
-function AccountCard({ account, showGroup, handleSpace = false }: { account: AccountResponse; showGroup: boolean; handleSpace?: boolean }) {
+function AccountCard({ account, handleSpace = false }: { account: AccountResponse; handleSpace?: boolean }) {
   const type = ACCOUNT_TYPE_SHORT_LABELS[account.type];
-  const institution = showGroup ? account.institution?.name ?? UNGROUPED : null;
+  const institution = account.institution?.name;
   // "PrivatBank · Bank" over "PrivatBank" says the name twice
   const group = institution && institution.toLowerCase() !== account.name.toLowerCase() ? institution : null;
   const cash = account.balances.filter((b) => b.kind === "currency");
@@ -236,7 +219,7 @@ function AccountCard({ account, showGroup, handleSpace = false }: { account: Acc
         </div>
         <ChevronRight
           aria-hidden
-          className="mt-1 h-4 w-4 shrink-0 text-muted-foreground/50 transition-colors group-hover:text-foreground"
+          className="h-4 w-4 shrink-0 text-muted-foreground/50 transition-colors group-hover:text-foreground"
         />
       </div>
       {account.balances.length === 0 ? (

@@ -6,8 +6,9 @@ import { test, expect, type APIRequestContext, type Page } from "@playwright/tes
  * stands, cards dragged into an order that stays, a holding added and priced on its account's
  * page, the back arrow going back, a movement changed and deleted on its own page, quick entry
  * (learning from the history, saving another, undo), several movements at once, Insights (where the
- * money is heading), and a category merged away. Every run makes its own accounts and categories, so the spec runs again on the same
- * stack.
+ * money is heading), a category merged away, the account cards' rows, quick entry on a slow
+ * connection, and an account kept twice merged into one. Every run makes its own accounts and
+ * categories, so the spec runs again on the same stack.
  */
 const run = Date.now().toString(36);
 const day = "2026-11-02";
@@ -327,11 +328,15 @@ test.describe("Money", () => {
     const wallet = (await account(request, `Pace ${run}`, "1000.00")).id;
     const today = new Date().toISOString().slice(0, 10);
     await call(request, "post", "/money/movements", { kind: "expense", input: { date: today, accountId: wallet, currency: "PLN", amount: "12.34", note: `pace ${run}` } });
-    // three months behind at least, so net worth has a pace ahead
+    // three months behind with something recorded in each (an empty month is not learned from), so
+    // net worth has a pace ahead on a fresh stack too
     const back = new Date();
-    back.setUTCMonth(back.getUTCMonth() - 3, 1);
-    const before = back.toISOString().slice(0, 10);
-    await call(request, "post", "/money/movements", { kind: "expense", input: { date: before, accountId: wallet, currency: "PLN", amount: "1.00", note: `pace before ${run}` } });
+    let before = "";
+    for (let i = 1; i <= 3; i++) {
+      back.setUTCMonth(back.getUTCMonth() - 1, 1);
+      before = back.toISOString().slice(0, 10);
+      await call(request, "post", "/money/movements", { kind: "expense", input: { date: before, accountId: wallet, currency: "PLN", amount: "1.00", note: `pace before ${run}` } });
+    }
     const forecast = await call<{ daysInMonth: number; expenses: { projected: { value: string } }; netWorth: { months: unknown[]; expectedReturn: string } }>(
       request,
       "get",
@@ -424,5 +429,67 @@ test.describe("Money", () => {
 
     await page.goto(`/apps/money/transactions?account=${wallet}`);
     await expect(page.getByRole("link").filter({ hasText: `ride ${run}` })).toContainText(`Keep ${run}`);
+  });
+
+  test("account cards share the rows, also when two of them are at one bank", async ({ page, request }) => {
+    const bank = await call<{ id: string }>(request, "post", "/money/institutions", { name: `Bank ${run}`, kind: "bank" });
+    for (const name of [`Row a ${run}`, `Row b ${run}`]) {
+      await call(request, "post", "/money/accounts", { name, type: "bank", currencies: ["PLN"], institutionId: bank.id });
+    }
+    await account(request, `Row c ${run}`);
+    await page.goto("/apps/money/accounts");
+    await expect(page.getByRole("button", { name: `Move Row c ${run}` })).toBeVisible();
+    // the tops of the cards: three to a row, only the last row may have fewer
+    const tops = await page.locator("main li:has(button[aria-label^='Move '])").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
+    const rows = [...new Set(tops)].map((top) => tops.filter((t) => t === top).length);
+    expect(rows.slice(0, -1).every((n) => n === 3)).toBe(true);
+    await expect(page.getByText(`Bank ${run}`).first()).toBeVisible();
+  });
+
+  test("quick entry opens while the currencies are still on their way", async ({ page, request }) => {
+    const wallet = await call<{ id: string }>(request, "post", "/money/accounts", { name: `Slow ${run}`, type: "bank", currencies: ["PLN", "USD"] });
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route("**/api/gw/money/currencies", async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto(`/apps/money/accounts/${wallet.id}`);
+    await page.getByRole("button", { name: "Movement", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("button", { name: `Slow ${run}` })).toBeVisible();
+    await expect(dialog.getByRole("combobox").first()).toHaveText("PLN");
+    await dialog.getByLabel("Amount", { exact: true }).fill("5");
+    release();
+    await dialog.getByRole("combobox").first().click();
+    await page.getByRole("option", { name: /^USD/ }).click();
+    await expect(dialog.getByRole("combobox").first()).toHaveText("USD");
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText("-$5.00").first()).toBeVisible();
+  });
+
+  test("the same account kept twice merges into one, the currencies both hold added up", async ({ page, request }) => {
+    const wise = (usd: string) =>
+      call<{ id: string }>(request, "post", "/money/accounts", {
+        name: `Wise ${run}`,
+        type: "bank",
+        currencies: ["PLN", "USD"],
+        openingBalances: [{ currency: "USD", amount: usd, date: "2026-11-01" }],
+      });
+    const keep = await wise("10.00");
+    const gone = await wise("1.18");
+    await page.goto(`/apps/money/accounts/${gone.id}`);
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Merge into…" }).click();
+    const dialog = page.getByRole("dialog");
+    // the one of the same name comes first
+    await dialog.getByRole("radio").first().click();
+    await expect(dialog.getByText("Both hold PLN, USD: the balances add up in one.")).toBeVisible();
+    await dialog.getByRole("button", { name: `Merge into Wise ${run}` }).click();
+    await expect(page).toHaveURL(new RegExp(`/accounts/${keep.id}$`));
+    await expect(page.getByText("11.18", { exact: true })).toBeVisible();
+    await expect(page.getByText("Opening balance")).toHaveCount(2);
+    await page.goto("/apps/money/accounts");
+    await expect(page.getByRole("button", { name: `Move Wise ${run}` })).toHaveCount(1);
   });
 });

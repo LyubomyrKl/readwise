@@ -126,7 +126,9 @@ If it stops:
   An investment or bonds account also shows what it holds, at cost and at value: **Add a holding**
   buys something or records what you already own, and **Update prices** takes prices you enter
   yourself. **Assets and classes** (at the top of Accounts) lists every asset with where it is held
-  and its last price, and the classes your allocation targets.
+  and its last price, and the classes your allocation targets. The same account kept twice becomes
+  one: open the one that should go, **⋯** → **Merge into…**. Its movements move over, a currency
+  both hold becomes one balance, and nothing in your transactions changes.
 - **Logging a movement**: the **+** button at the bottom right of every money page, the **N** key,
   or **New movement** / **Movement** on a page opens the quick form over the page. Type the amount
   (the cursor is already there), then what it was for: the notes you used before show up as you
