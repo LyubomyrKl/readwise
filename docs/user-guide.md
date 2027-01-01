@@ -25,7 +25,7 @@ Mac.
 ## 2. Open the app
 
 1. Make sure Tailscale is on, on the device you use.
-2. Open **https://summarizer.tail4388a5.ts.net:8443** (always `https`, with `:8443`).
+2. Open **https://<your-toolbox-address>:8443** (always `https`, with `:8443`).
 3. Sign in. The first account is the only one; registration is closed after it.
 
 Make the account safer under **Settings → Account**: an authenticator app (6-digit codes) and/or a

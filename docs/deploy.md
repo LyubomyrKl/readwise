@@ -7,8 +7,8 @@ doing so. Read **Rules** before touching the server.
 
 | | |
 |---|---|
-| Host | Hetzner VPS `46.225.5.84`, Ubuntu 24.04, **ARM64**, 2 vCPU, 3.7 GB RAM, 2 GB swap (`/swapfile`), 38 GB disk |
-| Login | `ssh -i ~/.ssh/hetzner root@46.225.5.84` (the key lives on the owner's Mac only) |
+| Host | Hetzner VPS `<server-ip>`, Ubuntu 24.04, **ARM64**, 2 vCPU, 3.7 GB RAM, 2 GB swap (`/swapfile`), 38 GB disk |
+| Login | `ssh -i ~/.ssh/hetzner root@<server-ip>` (the key lives on the owner's Mac only) |
 | Firewall | ufw allows only 22 in. Docker-published ports bypass ufw, so a port published on `0.0.0.0` is public whatever ufw says |
 | Shared with | the owner's **Telegram bot**, compose project `paedavic` (see Rules) |
 | Workbench | `/opt/workbench`, compose project `workbench` (the name is fixed in `docker-compose.yml`, so its volumes are `workbench_*` whatever the directory) |
@@ -50,7 +50,7 @@ the port the new API uses; it was removed. Always check `tailscale funnel status
    `docker compose down --rmi all` a stack that uses it (that is how the first deployment lost it).
    The host runs the arm64 build of `RELEASE.2025-07-23T15-54-02Z`, loaded from the owner's Mac.
    Keep a spare copy off the server:
-   `ssh -i ~/.ssh/hetzner root@46.225.5.84 'docker save minio/minio:latest' | gzip > minio-image.tar.gz`.
+   `ssh -i ~/.ssh/hetzner root@<server-ip> 'docker save minio/minio:latest' | gzip > minio-image.tar.gz`.
    Any other image must be arm64 too (the host is ARM64): a copy from an Intel machine will not run.
 8. **Secrets**: `.env` is `chmod 600`, secrets are hex (`openssl rand -hex …`, no characters
    that break a connection URL), and they are never printed, pasted or committed.
@@ -87,9 +87,9 @@ the app private to the tailnet that is acceptable.
 ### Pivot: a domain instead of Tailscale
 
 If the app should be public with its own name (a free `<name>.duckdns.org` pointed at
-`46.225.5.84` works; plain-IP `http` does not, see above):
+`<server-ip>` works; plain-IP `http` does not, see above):
 
-1. Point the name's A record at `46.225.5.84`.
+1. Point the name's A record at `<server-ip>`.
 2. In `.env`: `SITE_ADDRESS=<name>`, `WEBAUTHN_RP_ID=<name>`, `WEBAUTHN_ORIGIN=https://<name>`.
 3. Delete `docker-compose.override.yml` (Caddy then publishes 80 and 443 and gets a Let's Encrypt
    certificate on its own), then `docker compose up -d caddy api web`.
@@ -122,8 +122,8 @@ working DNS: `getent hosts registry-1.docker.io` must answer, else `tailscale se
 
    ```bash
    git fetch origin main
-   git archive --format=tar origin/main | ssh -i ~/.ssh/hetzner root@46.225.5.84 'mkdir -p /opt/workbench && tar -x -C /opt/workbench'
-   git rev-parse origin/main | ssh -i ~/.ssh/hetzner root@46.225.5.84 'cat > /opt/workbench/REVISION'
+   git archive --format=tar origin/main | ssh -i ~/.ssh/hetzner root@<server-ip> 'mkdir -p /opt/workbench && tar -x -C /opt/workbench'
+   git rev-parse origin/main | ssh -i ~/.ssh/hetzner root@<server-ip> 'cat > /opt/workbench/REVISION'
    ```
 
 4. **`.env`** (on the server, in `/opt/workbench`):
@@ -165,7 +165,7 @@ working DNS: `getent hosts registry-1.docker.io` must answer, else `tailscale se
    `127.0.0.1:8080` for Caddy. Ports 5173 and 8080 must be free (`ss -ltn`).
 
 6. **Images** (Rule 7): `docker image ls minio/minio` must list `latest`; if not, load it from the
-   spare copy: `gunzip -c minio-image.tar.gz | ssh -i ~/.ssh/hetzner root@46.225.5.84 docker load`.
+   spare copy: `gunzip -c minio-image.tar.gz | ssh -i ~/.ssh/hetzner root@<server-ip> docker load`.
 
 7. **Build**, one image at a time, in the background (a build outlives an SSH command), checking
    disk and memory between them (Rules 3 and 4):
@@ -266,8 +266,8 @@ OLLAMA_CONTEXT_LENGTH=32768 OLLAMA_FLASH_ATTENTION=1 OLLAMA_HOST=0.0.0.0:11434 o
    ```bash
    # from a machine with repository access
    git fetch origin main
-   git archive --format=tar origin/main | ssh -i ~/.ssh/hetzner root@46.225.5.84 'rm -rf /opt/workbench.new && mkdir /opt/workbench.new && tar -x -C /opt/workbench.new'
-   git rev-parse origin/main | ssh -i ~/.ssh/hetzner root@46.225.5.84 'cat > /opt/workbench.new/REVISION'
+   git archive --format=tar origin/main | ssh -i ~/.ssh/hetzner root@<server-ip> 'rm -rf /opt/workbench.new && mkdir /opt/workbench.new && tar -x -C /opt/workbench.new'
+   git rev-parse origin/main | ssh -i ~/.ssh/hetzner root@<server-ip> 'cat > /opt/workbench.new/REVISION'
    # on the server
    cp -p /opt/workbench/.env /opt/workbench/docker-compose.override.yml /opt/workbench.new/
    diff <(grep -o '^[A-Z_]*=' /opt/workbench/.env.example) <(grep -o '^[A-Z_]*=' /opt/workbench.new/.env.example)   # new settings to add to .env
